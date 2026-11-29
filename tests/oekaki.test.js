@@ -587,8 +587,9 @@ function makeTouch(cdp, endMode) {
       [320, 568, 2], [375, 667, 2], [393, 852, 3], [430, 932, 3], [440, 956, 3], // iPhone 縦 / Slide Over
       [568, 320, 2], [667, 375, 2], [852, 393, 3],                                // iPhone 横
       [744, 1133, 2], [820, 1180, 2], [1194, 834, 2], [1024, 1366, 2], [1366, 1024, 2], // iPad
-      // ブレークポイント境界（1列が入らなくなる幅 ≈540px、560/740px、高さ500px）
-      [500, 800, 2], [535, 800, 2], [560, 900, 2], [561, 744, 2], [741, 900, 2], [1194, 500, 2], [1194, 501, 2],
+      // パレットの段数とボタンサイズが切り替わる境界付近
+      [500, 800, 2], [535, 800, 2], [560, 900, 2], [561, 744, 2], [599, 900, 2],
+      [741, 900, 2], [880, 900, 2], [881, 900, 2], [1194, 500, 2], [1194, 501, 2],
     ];
     const bad = [];
     const notes = [];
@@ -599,7 +600,7 @@ function makeTouch(cdp, endMode) {
       await p2.goto(url, { waitUntil: 'load' });
       const r = await p2.evaluate(() => {
         const W = innerWidth, H = innerHeight, issues = new Set();
-        const btns = [...document.querySelectorAll('#tray .swatch, #clearBtn')];
+        const btns = [...document.querySelectorAll('#tray button')];
         const check = selName => {
           for (const b of btns) {
             const rc = b.getBoundingClientRect(); // transform（選択中の拡大）込み
@@ -689,6 +690,121 @@ function makeTouch(cdp, endMode) {
       near(initial, [232, 176, 44], 4) && bad.length === 0,
       `初期色=${fmt(initial)} ${bad.join(' / ')}`);
   } catch (e) { report(16, '虹色ペンの速さと線色', false, String(e)); } finally { await releaseAll(); }
+
+  // OS の共有画面の代わりに、渡されたファイルと、そのときの入力イベントを記録する。
+  await page.addInitScript(() => {
+    window.shareCalls = [];
+    window.shareMode = 'success';
+    Object.defineProperties(navigator, {
+      canShare: { configurable: true, value: () => window.shareMode !== 'unsupported' },
+      share: { configurable: true, value(data) {
+        window.shareCalls.push({ files: data.files, eventType: window.event?.type });
+        if (window.shareMode === 'pending') {
+          return new Promise((resolve, reject) => {
+            window.cancelShare = () => reject(new DOMException('Canceled', 'AbortError'));
+          });
+        }
+        if (window.shareMode === 'failure') return Promise.reject(new DOMException('Denied', 'NotAllowedError'));
+        return Promise.resolve();
+      } },
+    });
+  });
+  await page.reload({ waitUntil: 'load' });
+  const album = page.locator('#saveBtn');
+  const preview = page.locator('#savePreview');
+  const shares = () => page.evaluate(() => window.shareCalls.length);
+  async function pressAlbum(id = 92) {
+    const r = await album.boundingBox();
+    await touch.start(id, r.x + r.width / 2, r.y + r.height / 2);
+  }
+  async function holdAlbum() {
+    await pressAlbum();
+    await wait(1150);
+    await touch.end(92);
+  }
+
+  /* ---------- [17] 保存の誤操作防止 ---------- */
+  try {
+    await drawMarker();
+    for (let i = 0; i < 3; i++) await album.tap();
+    await pressAlbum();
+    await wait(550);
+    await pressAlbum(93);
+    await touch.end(92);
+    await wait(1150);
+    await touch.end(93); // 後から触れた指には長押しを引き継がない
+    await pressAlbum();
+    await touch.move(92, 100, 100);
+    await wait(1150);
+    await touch.end(92);
+    await pressAlbum();
+    await wait(1150);
+    await touch.cancel(); // 輪が一周した後でも、中断された操作は保存しない
+    const count = await shares();
+    report(17, 'アルバム: 連打・指の交代・はみ出し・中断で保存されない',
+      count === 0 && await preview.isHidden() && !await markerCleared(), `共有回数=${count}`);
+  } catch (e) { report(17, 'アルバムの誤操作防止', false, String(e)); } finally { await releaseAll(); }
+
+  /* ---------- [18] PNG の内容・共有のタイミング・キャンセル後の再利用 ---------- */
+  try {
+    await page.evaluate(() => { window.shareMode = 'pending'; });
+    await pressAlbum();
+    await wait(2150);
+    const whileHeld = await shares();
+    await touch.end(92);
+    const png = await page.evaluate(async () => {
+      const { files, eventType } = window.shareCalls[0];
+      if (files.length !== 1 || files[0].type !== 'image/png' || !/\.png$/i.test(files[0].name)) return false;
+      // タッチを離したイベントから同期的に共有を開始する（iPad のユーザー操作要件）。
+      if (!['pointerup', 'touchend', 'click'].includes(eventType)) return false;
+      const bitmap = await createImageBitmap(files[0]);
+      const canvas = document.getElementById('canvas');
+      const { width, height } = canvas;
+      if (bitmap.width !== width || bitmap.height !== height) return false;
+      const decoded = document.createElement('canvas');
+      decoded.width = width;
+      decoded.height = height;
+      const ctx = decoded.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const actual = ctx.getImageData(0, 0, width, height).data;
+      const expected = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+      return actual.every((value, i) => value === expected[i]);
+    });
+    await holdAlbum(); // OS の共有画面がまだ開いている間に次の保存が始まらない
+    const whileSharing = await shares();
+    await page.evaluate(() => { window.cancelShare(); window.shareMode = 'success'; });
+    const canceled = await preview.isHidden() && !await markerCleared();
+    await holdAlbum();
+    const afterRetry = await shares();
+    report(18, 'アルバム: 長押しを離すと原寸の絵を1枚だけ共有し、取り消した後も再び保存できる',
+      whileHeld === 0 && png && whileSharing === 1 && canceled && afterRetry === 2,
+      `押下中=${whileHeld} PNG一致=${png} 共有中=${whileSharing} 再試行後=${afterRetry}`);
+  } catch (e) { report(18, 'アルバムのPNG共有', false, String(e)); } finally { await releaseAll(); }
+
+  /* ---------- [19] ファイル共有に未対応、または共有に失敗した場合 ---------- */
+  try {
+    const bad = [];
+    for (const mode of ['unsupported', 'failure']) {
+      await page.evaluate(m => { window.shareMode = m; }, mode);
+      const before = await shares();
+      await holdAlbum();
+      await preview.waitFor({ state: 'visible', timeout: 2000 });
+      const imageOk = await preview.locator('img').evaluate(async img => {
+        await img.decode();
+        const canvas = document.getElementById('canvas');
+        return img.naturalWidth === canvas.width && img.naturalHeight === canvas.height &&
+          img.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      });
+      const download = preview.locator('a[download]');
+      const downloadable = await download.isVisible() && !!await download.getAttribute('href');
+      await preview.getByRole('button').tap();
+      if (!imageOk || !downloadable || !await preview.isHidden() || await markerCleared() ||
+          await shares() - before !== (mode === 'failure' ? 1 : 0)) bad.push(mode);
+    }
+    report(19, 'アルバム: 共有未対応・失敗時に長押し保存できる画像とダウンロードを表示し、お絵かきに戻れる',
+      bad.length === 0, bad.join(', '));
+  } catch (e) { report(19, 'アルバムの保存プレビュー', false, String(e)); } finally { await releaseAll(); }
 
   /* ---------- まとめ ---------- */
   const lateErrors = consoleErrors.length;

@@ -182,8 +182,8 @@
     flex-shrink: 0;
   }
 
-  /* ぜんぶ消すボタン（長押しで発動） */
-  #clearBtn {
+  /* アルバムとごみ箱の長押しボタン */
+  .hold-button {
     width: var(--btn);
     height: var(--btn);
     border: none;
@@ -202,12 +202,16 @@
     height: 50%;
     stroke: #8A7B68;
   }
-  #clearBtn .ring {
+  #saveBtn { background: #E0F0EA; }
+  #saveBtn .icon { width: 68%; height: 68%; }
+  .hold-button .ring {
     position: absolute;
     inset: -4px;
     pointer-events: none;
+    visibility: hidden;
   }
-  #clearBtn .ring circle {
+  .hold-button.holding .ring { visibility: visible; }
+  .hold-button .ring circle {
     fill: none;
     stroke: #E2574C;
     stroke-width: 4;
@@ -217,6 +221,60 @@
     transform: rotate(-90deg);
     transform-origin: center;
   }
+  #saveBtn .ring circle { stroke: #39877B; }
+
+  #savePreview[open] {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    border: 0;
+    background: rgba(66, 50, 36, .35);
+    z-index: 1;
+  }
+  #savePreview::backdrop { background: transparent; }
+  .save-card {
+    margin: auto;
+    width: min(460px, calc(100% - 24px));
+    padding: 16px;
+    border-radius: 24px;
+    background: var(--paper);
+    box-shadow: 0 8px 32px var(--shadow);
+    color: #403b36;
+    font: 16px system-ui, sans-serif;
+    text-align: center;
+  }
+  #savePreview h2 { font-size: 20px; }
+  #savePreview img {
+    display: block;
+    max-width: 100%;
+    max-height: min(52vh, calc(100vh - 196px));
+    margin: 12px auto;
+    border: 1px solid #dacfbe;
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .save-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+  #savePreview a, #savePreview button {
+    display: inline-grid;
+    place-items: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 12px;
+    background: #E0F0EA;
+    color: #315e56;
+    font: inherit;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  #savePreview button { background: #F0EBE2; color: #594E40; }
 
   /* まっさらに戻るときのひとしごと */
   #wipe {
@@ -230,9 +288,9 @@
   #wipe.show { opacity: 1; }
 
   /* 小さい画面（iPhone横向きなど）ではボタンを縮小（Apple HIG の最小 44pt は保つ） */
-  @media (max-width: 830px), (max-height: 500px) {
+  @media (max-width: 880px), (max-height: 500px) {
     :root { --btn: 44px; }
-    #tray { gap: 5px; padding: 9px 8px; }
+    #tray { gap: clamp(1px, calc((100vw - 550px) / 11), 5px); padding: 9px 10px; }
     .divider { display: none; }
   }
 
@@ -270,10 +328,38 @@
     </div>
   </div>
 </dialog>
+<dialog id="savePreview" aria-labelledby="saveTitle" hidden>
+  <div class="save-card">
+    <h2 id="saveTitle">えを ほぞん</h2>
+    <img alt="いま かいた え">
+    <p>iPadでは、えを長押しして写真に保存できるよ。</p>
+    <div class="save-actions">
+      <a download>ダウンロード</a>
+      <button type="button">とじる</button>
+    </div>
+  </div>
+</dialog>
 <div id="tray">
   <!-- 色ボタンはJSで生成 -->
   <span class="divider"></span>
-  <button id="clearBtn" aria-label="ぜんぶ消す（長押し）">
+  <button id="saveBtn" class="hold-button" aria-label="アルバムに絵を保存（1秒長押しして離す）" title="1秒長押しして、指を離すと保存">
+    <svg class="icon" aria-hidden="true" viewBox="0 0 32 32">
+      <g stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 7.5q7-2 14 2.2 7-4.2 14-2.2v17.8q-7-1.8-14 2.4-7-4.2-14-2.4z"
+              fill="#72b8b4" stroke="#426764" stroke-width="1.8"/>
+        <path d="M4.1 5.1Q10.6 3.8 16 8q5.4-4.2 11.9-2.9v17.4Q21.4 21.2 16 25.4q-5.4-4.2-11.9-2.9z"
+              fill="#fff6dc" stroke="#426764" stroke-width="1.5"/>
+        <circle cx="9.1" cy="10.8" r="2.2" fill="#efa640"/>
+        <path d="M5.7 17.1q3.2-4.1 5-1.8l4.5 5.1v2.1q-4.3-2.6-9.5-1.9z" fill="#93bd78"/>
+        <path d="m16.8 18.8 4.9-6.7q.7-1 1.4-.2l3.2 2.9v5.8q-5.2-.7-9.5 1.9z" fill="#75aaa4"/>
+        <path d="M16 8v17.4" fill="none" stroke="#426764" stroke-width="1.5"/>
+      </g>
+    </svg>
+    <svg class="ring" viewBox="0 0 74 74" aria-hidden="true">
+      <circle cx="37" cy="37" r="33"/>
+    </svg>
+  </button>
+  <button id="clearBtn" class="hold-button" aria-label="ぜんぶ消す（長押し）">
     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke-width="2.4"
          stroke-linecap="round" stroke-linejoin="round">
       <path d="M4 7h16"/>
@@ -572,18 +658,106 @@
   // 初期選択は赤
   select(swatches[0], COLORS[0], BRUSH);
 
-  /* ---------- ぜんぶ消す（誤操作防止のため1秒長押し） ---------- */
-  // 「最初に触れた1本の指（またはマウス左ボタン）が1秒押し続けたときだけ」消す。
-  // ・長押し中に触れた他の指は無視する（やり直しも、引き継ぎもしない）
-  // ・その指が離れる／ボタンから大きく外れる／システムに中断されたら取り消す
-  // 複数の指で交互に叩くなど、どの指も1秒押していない操作では発動しない。
+  /* ---------- アルバム・ごみ箱の長押し ---------- */
   var HOLD_MS = 1000;
-  var HOLD_SLOP = 16;      // ボタンの外へこれ以上ずれたら長押しを取り消す（CSSピクセル）
-  var ringCircle = clearBtn.querySelector('.ring circle');
+  var HOLD_SLOP = 16;      // 指がボタンの外へずれても許す幅（CSSピクセル）
   var RING_LEN = 207;
-  var holdStart = null;
-  var holdRAF = null;
-  var holdId = null;       // 長押し中の指の identifier（マウスは 'mouse'）。null なら待機中
+
+  function bindLongPress(button, action, onRelease) {
+    var ring = button.querySelector('.ring circle');
+    var owner = null; // 最初の指の identifier、'mouse'、またはキーボードのキー
+    var start;
+    var frame;
+
+    function reset() {
+      cancelAnimationFrame(frame);
+      owner = null;
+      button.classList.remove('holding');
+      ring.style.strokeDashoffset = RING_LEN;
+    }
+
+    function tick(now) {
+      var progress = Math.min((now - start) / HOLD_MS, 1);
+      ring.style.strokeDashoffset = RING_LEN * (1 - progress);
+      if (progress < 1) {
+        frame = requestAnimationFrame(tick);
+      } else if (!onRelease) {
+        reset();
+        action();
+      }
+    }
+
+    function begin(id) {
+      if (owner !== null || button.disabled) return;
+      owner = id;
+      button.classList.add('holding');
+      start = performance.now();
+      frame = requestAnimationFrame(tick);
+    }
+
+    function finish() {
+      var ready = performance.now() - start >= HOLD_MS;
+      reset();
+      if (ready) action();
+    }
+
+    function outside(e) {
+      var r = button.getBoundingClientRect();
+      return e.clientX < r.left - HOLD_SLOP || e.clientX > r.right + HOLD_SLOP ||
+             e.clientY < r.top - HOLD_SLOP || e.clientY > r.bottom + HOLD_SLOP;
+    }
+
+    button.addEventListener('touchstart', function (e) {
+      e.preventDefault(); // タッチ後に合成されるマウスイベントを抑える
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        if (button.contains(t.target)) begin(t.identifier);
+      }
+    }, { passive: false });
+    button.addEventListener('touchmove', function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        if (t.identifier === owner && outside(t)) reset();
+      }
+    });
+    button.addEventListener('touchend', function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        if (t.identifier !== owner) continue;
+        if (outside(t)) reset();
+        else finish();
+      }
+    });
+    button.addEventListener('touchcancel', reset);
+
+    button.addEventListener('mousedown', function (e) {
+      if (e.button === 0) begin('mouse');
+    });
+    window.addEventListener('mousemove', function (e) {
+      if (owner === 'mouse' && outside(e)) reset();
+    });
+    window.addEventListener('mouseup', function (e) {
+      if (owner !== 'mouse') return;
+      if (e.button === 0 && !outside(e)) finish();
+      else reset();
+    });
+
+    button.addEventListener('keydown', function (e) {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      e.preventDefault();
+      if (!e.repeat) begin(e.key);
+    });
+    button.addEventListener('keyup', function (e) {
+      if (e.key === owner) finish();
+    });
+    button.addEventListener('blur', function () {
+      if (owner === ' ' || owner === 'Enter') reset();
+    });
+    window.addEventListener('blur', reset);
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) reset();
+    });
+  }
 
   function clearCanvas() {
     strokes.clear();
@@ -593,81 +767,71 @@
     setTimeout(function () { wipe.classList.remove('show'); }, 200);
   }
 
-  function holdTick(now) {
-    if (holdStart === null) return; // 取り消し済み（念のための防御）
-    var p = Math.min((now - holdStart) / HOLD_MS, 1);
-    ringCircle.style.strokeDashoffset = RING_LEN * (1 - p);
-    if (p >= 1) {
-      cancelHold();
-      clearCanvas();
-    } else {
-      holdRAF = requestAnimationFrame(holdTick);
+  bindLongPress(clearBtn, clearCanvas, false);
+
+  /* ---------- 描いた絵をPNGで保存 ---------- */
+  var saveBtn = document.getElementById('saveBtn');
+  var savePreview = document.getElementById('savePreview');
+  var previewImage = savePreview.querySelector('img');
+  var downloadLink = savePreview.querySelector('a');
+
+  function pngFile(dataUrl, name) {
+    var binary = atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new File([bytes], name, { type: 'image/png' });
+  }
+
+  async function saveDrawing() {
+    if (saveBtn.disabled || !savePreview.hidden) return;
+    saveBtn.disabled = true;
+    try {
+      // iPadの共有にはユーザー操作が必要。指を離したイベント内でPNGを渡す。
+      var image = canvas.toDataURL('image/png');
+      if (image === 'data:,') throw new Error('Canvas export failed');
+      var name = 'おえかき-' + new Date().toISOString().replace(/[:.]/g, '-') + '.png';
+      if (navigator.share && navigator.canShare && typeof File === 'function') {
+        try {
+          var data = { files: [pngFile(image, name)] };
+          if (navigator.canShare(data)) {
+            await navigator.share(data);
+            return;
+          }
+        } catch (error) {
+          if (error.name === 'AbortError') return;
+        }
+      }
+
+      previewImage.src = image;
+      downloadLink.href = image;
+      downloadLink.download = name;
+      savePreview.hidden = false;
+      if (savePreview.showModal) savePreview.showModal();
+      else savePreview.setAttribute('open', ''); // dialog未対応のiPadでも画像を長押しできる
+    } catch (error) {
+      window.alert('えを ほぞんできませんでした。もういちど ためしてね。');
+    } finally {
+      saveBtn.disabled = false;
     }
   }
 
-  function startHold(id) {
-    if (holdId !== null) return; // 長押し中は他の指を無視（やり直さない）
-    holdId = id;
-    holdStart = performance.now();
-    holdRAF = requestAnimationFrame(holdTick);
+  function resetPreview() {
+    savePreview.hidden = true;
+    previewImage.removeAttribute('src');
+    downloadLink.removeAttribute('href');
+    saveBtn.focus();
   }
-
-  function endHold(id) {
-    if (id === holdId) cancelHold();
-  }
-
-  function cancelHold() {
-    if (holdRAF !== null) cancelAnimationFrame(holdRAF);
-    holdRAF = null;
-    holdStart = null;
-    holdId = null;
-    ringCircle.style.strokeDashoffset = RING_LEN;
-  }
-
-  function isOutside(x, y) {
-    var r = clearBtn.getBoundingClientRect();
-    return x < r.left - HOLD_SLOP || x > r.right + HOLD_SLOP ||
-           y < r.top - HOLD_SLOP || y > r.bottom + HOLD_SLOP;
-  }
-
-  clearBtn.addEventListener('touchstart', function (e) {
-    e.preventDefault();
-    e.stopPropagation();
-    for (var i = 0; i < e.changedTouches.length; i++) {
-      var t = e.changedTouches[i];
-      // ボタン上で始まった指だけを対象にする（ブラウザによっては、同時に触れた
-      // 別の要素の指も changedTouches に入るため。target は内側の svg のこともある）
-      if (clearBtn.contains(t.target)) startHold(t.identifier);
+  function closePreview() {
+    if (savePreview.close) savePreview.close();
+    else {
+      savePreview.removeAttribute('open');
+      resetPreview();
     }
-  }, { passive: false });
-
-  // 長押し中の指がボタンから外れたら取り消す
-  clearBtn.addEventListener('touchmove', function (e) {
-    for (var i = 0; i < e.changedTouches.length; i++) {
-      var t = e.changedTouches[i];
-      if (t.identifier === holdId && isOutside(t.clientX, t.clientY)) cancelHold();
-    }
-  });
-
-  clearBtn.addEventListener('touchend', function (e) {
-    for (var i = 0; i < e.changedTouches.length; i++) {
-      endHold(e.changedTouches[i].identifier);
-    }
-  });
-
-  // システムに中断されたとき（通知・OSジェスチャなど）は安全側に倒して取り消す
-  clearBtn.addEventListener('touchcancel', cancelHold);
-
-  clearBtn.addEventListener('mousedown', function (e) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.button === 0) startHold('mouse'); // 左ボタンのみ
-  });
-  window.addEventListener('mousemove', function (e) {
-    if (holdId === 'mouse' && isOutside(e.clientX, e.clientY)) cancelHold();
-  });
-  // どのボタンを離しても取り消す（左を押したまま右クリックした場合も安全側に倒す）
-  window.addEventListener('mouseup', function () { endHold('mouse'); });
+  }
+  savePreview.addEventListener('close', resetPreview);
+  savePreview.querySelector('button').addEventListener('click', closePreview);
+  downloadLink.addEventListener('click', function () { setTimeout(closePreview, 0); });
+  bindLongPress(saveBtn, saveDrawing, true);
 
   /* ---------- iOSのジェスチャを徹底的に抑止 ---------- */
   // Safariのピンチズーム
@@ -676,7 +840,9 @@
   // ダブルタップズーム
   document.addEventListener('dblclick', function (e) { e.preventDefault(); });
   // 長押しメニュー
-  document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target !== previewImage) e.preventDefault();
+  });
   // トレイ以外での画面スクロールの取りこぼし
   document.body.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
 })();
