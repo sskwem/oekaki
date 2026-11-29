@@ -627,23 +627,68 @@ function makeTouch(cdp, endMode) {
       bad.length === 0, bad.length ? bad.join(' / ') : notes.join(' '));
   } catch (e) { report(14, 'レイアウト', false, String(e)); }
 
-  /* ---------- [15] 虹色ペンの初期値と4段階の速さ ---------- */
+  const rainbow = page.locator('.rainbow');
+  const speedMenu = page.locator('#speedControl');
+  async function pressRainbow() {
+    const r = await rainbow.boundingBox();
+    await touch.start(91, r.x + r.width / 2, r.y + r.height / 2);
+  }
+  async function openSpeedMenu() {
+    await pressRainbow();
+    await speedMenu.waitFor({ state: 'visible', timeout: 2000 });
+    await touch.end(91);
+  }
+
+  /* ---------- [15] 虹色ボタンのタップ・長押しとメニュー外タップ ---------- */
   try {
-    await page.locator('.rainbow').tap();
-    const speed = page.locator('#rainbowSpeed');
-    const initial = await speed.inputValue();
-    const colors = [];
-    for (const [i, rate] of ['0.1', '0.25', '0.5', '1'].entries()) {
-      if (i > 0) await speed.selectOption(rate);
-      const y = 90 + i * 40;
-      await drawLine(1, 100, y, 360, y, 2);
-      colors.push(await px(340, y)); // 始点から240pxで色相は24°, 60°, 120°, 240°
+    await rainbow.tap();
+    await wait(750);
+    const tapOk = await speedMenu.isHidden() && await rainbow.getAttribute('aria-pressed') === 'true';
+    await pressRainbow();
+    await touch.cancel();
+    await wait(750);
+    const cancelOk = await speedMenu.isHidden();
+    await openSpeedMenu();
+    const selected = speedMenu.locator('[aria-pressed="true"]');
+    const defaultOk = await selected.count() === 1 && await selected.getAttribute('data-rate') === '1';
+    const before = await px(100, 60);
+    await page.touchscreen.tap(100, 60);
+    const dismissOk = await speedMenu.isHidden() && near(await px(100, 60), before, 0);
+    await page.touchscreen.tap(100, 60);
+    const drawOk = near(await px(100, 60), [232, 44, 44]);
+    report(15, '虹色メニュー: 短いタップでペン選択、長押しで開き、外タップで描画せず閉じる',
+      tapOk && cancelOk && defaultOk && dismissOk && drawOk,
+      `タップ=${tapOk} 取り消し=${cancelOk} 初期1倍=${defaultOk} 外タップ=${dismissOk} 描画再開=${drawOk}`);
+  } catch (e) { report(15, '虹色メニューの開閉', false, String(e)); } finally { await releaseAll(); }
+
+  /* ---------- [16] 以前の0.1倍を基準に、7段階の実際の線色を測定 ---------- */
+  try {
+    await drawLine(1, 100, 90, 540, 90, 2);
+    const initial = await px(520, 90); // 旧0.1倍で420px描くと色相42°
+    const cases = [
+      [0.125, [232, 60, 44]], [0.25, [232, 77, 44]], [0.5, [232, 110, 44]],
+      [1, [232, 176, 44]], [2, [157, 232, 44]], [4, [44, 232, 194]], [8, [232, 44, 119]],
+    ];
+    const bad = [];
+    let lastRate = 1;
+    for (const [i, [rate, expected]] of cases.entries()) {
+      await openSpeedMenu();
+      if (await speedMenu.locator('[data-rate]').count() !== 7) bad.push('選択肢数');
+      if (await speedMenu.locator(`[data-rate="${lastRate}"]`).getAttribute('aria-pressed') !== 'true') {
+        bad.push(`${lastRate}倍の選択表示`);
+      }
+      await speedMenu.locator(`[data-rate="${rate}"]`).tap({ timeout: 2000 });
+      if (!await speedMenu.isHidden()) throw new Error(`${rate}倍の選択後にメニューが開いたまま`);
+      const y = 130 + i * 40;
+      await drawLine(1, 100, y, 540, y, 2);
+      const color = await px(520, y);
+      if (!near(color, expected, 4)) bad.push(`${rate}倍=${fmt(color)} 期待値=${fmt(expected)}`);
+      lastRate = rate;
     }
-    const expected = [[232, 119, 44], [232, 232, 44], [44, 232, 44], [44, 44, 232]];
-    const pass = initial === '0.1' && await speed.locator('option').count() === 4
-      && colors.every((color, i) => near(color, expected[i]));
-    report(15, '虹色ペンの速さと線の色', pass, colors.map(fmt).join(' '));
-  } catch (e) { report(15, '虹色ペン', false, String(e)); }
+    report(16, '虹色ペン: 初期値は旧0.1倍、1/8倍から8倍まで7段階で線の色が変化',
+      near(initial, [232, 176, 44], 4) && bad.length === 0,
+      `初期色=${fmt(initial)} ${bad.join(' / ')}`);
+  } catch (e) { report(16, '虹色ペンの速さと線色', false, String(e)); } finally { await releaseAll(); }
 
   /* ---------- まとめ ---------- */
   const lateErrors = consoleErrors.length;

@@ -85,23 +85,82 @@
   }
 
   #speedControl {
-    position: absolute;
-    bottom: calc(100% + 8px);
-    right: 0;
-    padding: 0 10px;
-    border-radius: 16px;
-    background: var(--paper);
-    box-shadow: 0 2px 10px var(--shadow);
-    color: #403b36;
-    font: 16px sans-serif;
-    white-space: nowrap;
-  }
-  #rainbowSpeed {
-    min-height: 44px;
-    color: inherit;
-    font: inherit;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
     border: 0;
     background: transparent;
+    color: #403b36;
+    font-family: system-ui, sans-serif;
+  }
+  #speedControl::backdrop { background: rgba(66, 50, 36, .22); }
+  #speedOverlay { height: 100%; display: grid; place-items: center; }
+  .speed-card {
+    width: min(520px, calc(100% - 16px));
+    background: var(--paper);
+    padding: 18px clamp(6px, 2vw, 18px);
+    border-radius: 24px;
+    box-shadow: 0 8px 32px var(--shadow);
+  }
+  #speedTitle { font-size: 20px; text-align: center; }
+  .speed-guide {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin: 14px 4px 8px;
+    color: #685745;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .speed-guide b { font-size: 22px; }
+  .speed-options {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: clamp(2px, 1vw, 6px);
+  }
+  .speed-options button {
+    position: relative;
+    min-width: 0;
+    min-height: 64px;
+    border: 2px solid #e2d7c8;
+    border-radius: 14px;
+    background: white;
+    color: inherit;
+    font: 700 14px system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .speed-options button::before {
+    content: '';
+    display: block;
+    margin: 4px auto 8px;
+    width: 78%;
+    height: 12px;
+    border-radius: 8px;
+    transform: rotate(-6deg);
+    background: linear-gradient(to right, #ed5145, #ffbd36, #8cc44a, #38b8ca, #6276d9, #dc70af, #ed5145);
+    background-size: var(--stripe-period) 100%;
+  }
+  .speed-options button[aria-pressed="true"] {
+    border-color: #715239;
+    background: #fff2d8;
+  }
+  .speed-options button[aria-pressed="true"]::after {
+    content: '✓';
+    position: absolute;
+    top: -7px;
+    right: 2px;
+    border-radius: 50%;
+    width: 18px;
+    line-height: 18px;
+    background: #715239;
+    color: white;
+  }
+  @media (max-width: 365px) {
+    .speed-card { width: 100%; padding-inline: 4px; }
+    .speed-options { gap: 0; }
   }
 
   /* 消しゴム */
@@ -200,15 +259,18 @@
 <canvas id="canvas"></canvas>
 <div id="wipe"></div>
 
+<dialog id="speedControl" aria-labelledby="speedTitle" hidden>
+  <div id="speedOverlay">
+    <div class="speed-card">
+      <h2 id="speedTitle">にじの はやさ</h2>
+      <div class="speed-guide" aria-hidden="true">
+        <span><b>🐢</b> ゆっくり</span><span>ふつう</span><span>はやい <b>🐇</b></span>
+      </div>
+      <div class="speed-options" role="group" aria-labelledby="speedTitle"></div>
+    </div>
+  </div>
+</dialog>
 <div id="tray">
-  <label id="speedControl" hidden>にじのはやさ
-    <select id="rainbowSpeed">
-      <option value="0.1" selected>0.1倍</option>
-      <option value="0.25">0.25倍</option>
-      <option value="0.5">0.5倍</option>
-      <option value="1">1倍</option>
-    </select>
-  </label>
   <!-- 色ボタンはJSで生成 -->
   <span class="divider"></span>
   <button id="clearBtn" aria-label="ぜんぶ消す（長押し）">
@@ -232,7 +294,8 @@
   var BRUSH = 17;          // 通常の筆の太さ（CSSピクセル）
   var ERASER_SIZE = 46;    // 消しゴムの太さ
   var RAINBOW = 'rainbow';
-  var HUE_PER_PIXEL = 1;   // 基準の速さでは CSS 360px で色相が一周
+  var HUE_PER_PIXEL = 0.1; // 新しい1倍（従来の0.1倍）は CSS 3600px で一周
+  var SPEED_HOLD_MS = 600;
 
   // クレヨンらしい発色の8色 + 消しゴム
   var COLORS = [
@@ -252,7 +315,7 @@
   var clearBtn = document.getElementById('clearBtn');
   var wipe = document.getElementById('wipe');
   var speedControl = document.getElementById('speedControl');
-  var rainbowSpeed = document.getElementById('rainbowSpeed');
+  var rainbowSpeed = 1;
 
   var current = { color: COLORS[0], size: BRUSH };
 
@@ -303,7 +366,7 @@
     var s = { x: x, y: y, color: current.color, size: current.size };
     if (s.color === RAINBOW) {
       s.hue = 0;
-      s.rate = Number(rainbowSpeed.value) * HUE_PER_PIXEL;
+      s.rate = rainbowSpeed * HUE_PER_PIXEL;
     }
     drawDot(x, y, s);
     return s;
@@ -385,7 +448,7 @@
   function select(btn, color, size) {
     current.color = color;
     current.size = size;
-    speedControl.hidden = color !== RAINBOW;
+    if (color !== RAINBOW) cancelSpeedHold();
     swatches.forEach(function (b) {
       b.classList.toggle('selected', b === btn);
       b.setAttribute('aria-pressed', String(b === btn));
@@ -417,8 +480,82 @@
   var rainbowBtn = document.createElement('button');
   rainbowBtn.className = 'swatch rainbow';
   rainbowBtn.setAttribute('aria-label', 'にじいろペン');
+  rainbowBtn.title = '長押しで にじのはやさ（キーボードは ↓）';
+  rainbowBtn.setAttribute('aria-haspopup', 'dialog');
+  rainbowBtn.setAttribute('aria-controls', 'speedControl');
+  rainbowBtn.setAttribute('aria-expanded', 'false');
   tray.insertBefore(rainbowBtn, divider);
   addSwatch(rainbowBtn, RAINBOW, BRUSH);
+
+  var speedOptions = speedControl.querySelector('.speed-options');
+  [1/8, 1/4, 1/2, 1, 2, 4, 8].forEach(function (rate) {
+    var btn = document.createElement('button');
+    btn.dataset.rate = rate;
+    btn.textContent = (rate < 1 ? '1/' + (1 / rate) : rate) + '倍';
+    btn.setAttribute('aria-pressed', String(rate === rainbowSpeed));
+    btn.style.setProperty('--stripe-period', (160 / rate) + '%');
+    btn.addEventListener('click', function () {
+      speedOptions.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+      rainbowSpeed = rate;
+      btn.setAttribute('aria-pressed', 'true');
+      speedControl.close();
+    });
+    speedOptions.appendChild(btn);
+  });
+
+  function openSpeedControl() {
+    if (speedControl.open) return;
+    select(rainbowBtn, RAINBOW, BRUSH);
+    speedControl.hidden = false;
+    speedControl.showModal();
+    rainbowBtn.setAttribute('aria-expanded', 'true');
+    speedOptions.querySelector('[aria-pressed="true"]').focus();
+  }
+  speedControl.addEventListener('close', function () {
+    if (speedControl.open) return;
+    speedControl.hidden = true;
+    rainbowBtn.setAttribute('aria-expanded', 'false');
+    rainbowBtn.focus();
+  });
+  var overlay = document.getElementById('speedOverlay');
+  overlay.addEventListener('click', function (e) {
+    if (e.target === overlay) speedControl.close();
+  });
+  rainbowBtn.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      openSpeedControl();
+    }
+  });
+
+  var speedHoldTimer = null;
+  var speedPointer = null;
+  var speedStartX, speedStartY;
+  function cancelSpeedHold() {
+    clearTimeout(speedHoldTimer);
+    speedHoldTimer = null;
+    speedPointer = null;
+  }
+  rainbowBtn.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || speedPointer !== null) return;
+    speedPointer = e.pointerId;
+    speedStartX = e.clientX;
+    speedStartY = e.clientY;
+    rainbowBtn.setPointerCapture(e.pointerId);
+    speedHoldTimer = setTimeout(openSpeedControl, SPEED_HOLD_MS);
+  });
+  rainbowBtn.addEventListener('pointermove', function (e) {
+    if (e.pointerId === speedPointer && Math.hypot(e.clientX - speedStartX, e.clientY - speedStartY) > 16) {
+      cancelSpeedHold();
+    }
+  });
+  function endSpeedHold(e) {
+    if (e.pointerId === speedPointer) cancelSpeedHold();
+  }
+  rainbowBtn.addEventListener('pointerup', endSpeedHold);
+  rainbowBtn.addEventListener('pointercancel', endSpeedHold);
+  rainbowBtn.addEventListener('lostpointercapture', endSpeedHold);
+  window.addEventListener('blur', cancelSpeedHold);
 
   // 消しゴム
   var eraserBtn = document.createElement('button');
