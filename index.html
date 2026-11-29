@@ -13,6 +13,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <style>
   :root {
+    --view-width: 100vw;
+    --view-height: 100vh;
     --paper: #FFF9F0;          /* 画用紙の色 */
     --tray-bg: rgba(255, 255, 255, 0.88);
     --shadow: rgba(90, 70, 50, 0.20);
@@ -38,15 +40,28 @@
     background: var(--paper);
   }
 
-  #canvas {
+  /* モーダルはトップレイヤーに入るので、画用紙と同じ変換を直接適用する。 */
+  .drawing-view {
     position: fixed;
+    inset: 50% auto auto 50%;
+    width: var(--view-width);
+    height: var(--view-height);
+    margin: 0;
+    transform: translate(-50%, -50%) rotate(var(--view-rotation, 0deg));
+  }
+
+  #canvas {
+    position: absolute;
     inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
     touch-action: none;
   }
 
   /* ---- パレット ---- */
   #tray {
-    position: fixed;
+    position: absolute;
     bottom: calc(12px + env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
@@ -85,10 +100,6 @@
   }
 
   #speedControl {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
     max-width: none;
     max-height: none;
     border: 0;
@@ -101,7 +112,7 @@
   .speed-card {
     width: min(520px, calc(100% - 16px));
     background: var(--paper);
-    padding: 18px clamp(6px, 2vw, 18px);
+    padding: 18px clamp(6px, calc(var(--view-width) * 0.02), 18px);
     border-radius: 24px;
     box-shadow: 0 8px 32px var(--shadow);
   }
@@ -119,7 +130,7 @@
   .speed-options {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
-    gap: clamp(2px, 1vw, 6px);
+    gap: clamp(2px, calc(var(--view-width) * 0.01), 6px);
   }
   .speed-options button {
     position: relative;
@@ -158,10 +169,8 @@
     background: #715239;
     color: white;
   }
-  @media (max-width: 365px) {
-    .speed-card { width: 100%; padding-inline: 4px; }
-    .speed-options { gap: 0; }
-  }
+  .small-speed-menu .speed-card { width: 100%; padding-inline: 4px; }
+  .small-speed-menu .speed-options { gap: 0; }
 
   /* 消しゴム */
   .swatch.eraser {
@@ -224,12 +233,8 @@
   #saveBtn .ring circle { stroke: #39877B; }
 
   #savePreview[open] {
-    position: fixed;
-    inset: 0;
     display: grid;
     place-items: center;
-    width: 100%;
-    height: 100%;
     max-width: none;
     max-height: none;
     border: 0;
@@ -252,7 +257,7 @@
   #savePreview img {
     display: block;
     max-width: 100%;
-    max-height: min(52vh, calc(100vh - 196px));
+    max-height: min(calc(var(--view-height) * 0.52), calc(var(--view-height) - 196px));
     margin: 12px auto;
     border: 1px solid #dacfbe;
     -webkit-touch-callout: default;
@@ -278,7 +283,7 @@
 
   /* まっさらに戻るときのひとしごと */
   #wipe {
-    position: fixed;
+    position: absolute;
     inset: 0;
     background: var(--paper);
     opacity: 0;
@@ -288,23 +293,21 @@
   #wipe.show { opacity: 1; }
 
   /* 小さい画面（iPhone横向きなど）ではボタンを縮小（Apple HIG の最小 44pt は保つ） */
-  @media (max-width: 880px), (max-height: 500px) {
-    :root { --btn: 44px; }
-    #tray { gap: clamp(1px, calc((100vw - 550px) / 11), 5px); padding: 9px 10px; }
-    .divider { display: none; }
+  .compact-palette { --btn: 44px; }
+  .compact-palette #tray {
+    gap: clamp(1px, calc((var(--view-width) - 550px) / 11), 5px);
+    padding: 9px 10px;
   }
+  .compact-palette .divider { display: none; }
 
   /* iPhone 縦向きや Slide Over ではパレットを2段にする。 */
-  @media (max-width: 560px) {
-    :root { --btn: clamp(44px, calc((100vw - 54px) / 6), 48px); }
-    #tray {
-      display: grid;
-      grid-template-columns: repeat(6, var(--btn));
-      gap: 10px 6px;
-      padding: 12px 8px;
-      border-radius: 32px;
-    }
-    .divider { display: none; }
+  .two-row-palette { --btn: clamp(44px, calc((var(--view-width) - 54px) / 6), 48px); }
+  .two-row-palette #tray {
+    display: grid;
+    grid-template-columns: repeat(6, var(--btn));
+    gap: 10px 6px;
+    padding: 12px 8px;
+    border-radius: 32px;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -314,10 +317,7 @@
 </head>
 <body>
 
-<canvas id="canvas"></canvas>
-<div id="wipe"></div>
-
-<dialog id="speedControl" aria-labelledby="speedTitle" hidden>
+<dialog class="drawing-view" id="speedControl" aria-labelledby="speedTitle" hidden>
   <div id="speedOverlay">
     <div class="speed-card">
       <h2 id="speedTitle">にじの はやさ</h2>
@@ -328,7 +328,7 @@
     </div>
   </div>
 </dialog>
-<dialog id="savePreview" aria-labelledby="saveTitle" hidden>
+<dialog class="drawing-view" id="savePreview" aria-labelledby="saveTitle" hidden>
   <div class="save-card">
     <h2 id="saveTitle">えを ほぞん</h2>
     <img alt="いま かいた え">
@@ -339,6 +339,9 @@
     </div>
   </div>
 </dialog>
+<main class="drawing-view">
+<canvas id="canvas" width="0" height="0"></canvas>
+<div id="wipe"></div>
 <div id="tray">
   <!-- 色ボタンはJSで生成 -->
   <span class="divider"></span>
@@ -371,6 +374,7 @@
     </svg>
   </button>
 </div>
+</main>
 
 <script>
 (function () {
@@ -407,11 +411,27 @@
 
   /* ---------- キャンバス初期化・リサイズ（描いた絵は保持） ---------- */
   var dpr = Math.min(window.devicePixelRatio || 1, 3);
+  // iPadOS のデスクトップ用サイト表示では Mac と同じ UA が使われる。
+  var isIPad = /iPad/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var viewWidth = 0;
+  var viewHeight = 0;
+  var angle = 0;
+  var strokes = new Map();
+  var mouseStroke = null;
 
-  function resize() {
-    var w = window.innerWidth;
-    var h = window.innerHeight;
+  function deviceAngle() {
+    if (!isIPad) return 0;
+    var degrees = window.orientation;
+    if (typeof degrees !== 'number' && screen.orientation) degrees = screen.orientation.angle;
+    if (typeof degrees !== 'number') return window.innerWidth > window.innerHeight ? 90 : 0;
+    return (degrees + 360) % 360;
+  }
 
+  function fitPaper() {
+    var width = Math.round(viewWidth * dpr);
+    var height = Math.round(viewHeight * dpr);
+    if (canvas.width === width && canvas.height === height) return;
     var prev = null;
     if (canvas.width > 0 && canvas.height > 0) {
       prev = document.createElement('canvas');
@@ -420,41 +440,86 @@
       prev.getContext('2d').drawImage(canvas, 0, 0);
     }
 
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    canvas.style.width = w + 'px';
-    canvas.style.height = h + 'px';
+    canvas.width = width;
+    canvas.height = height;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.fillStyle = PAPER;
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, viewWidth, viewHeight);
 
-    if (prev) ctx.drawImage(prev, 0, 0, prev.width, prev.height, 0, 0, w, h);
+    if (!prev) return;
+    var w = viewWidth;
+    var h = viewHeight;
+    if (isIPad) {
+      // Split View などで画用紙の寸法自体が変わった場合も、絵全体を同じ倍率で収める。
+      var scale = Math.min(w / prev.width, h / prev.height);
+      w = prev.width * scale;
+      h = prev.height * scale;
+    }
+    ctx.drawImage(prev, (viewWidth - w) / 2, (viewHeight - h) / 2, w, h);
+  }
+
+  function resize() {
+    var nextAngle = deviceAngle();
+    var sideways = nextAngle === 90 || nextAngle === 270;
+    var w = sideways ? window.innerHeight : window.innerWidth;
+    var h = sideways ? window.innerWidth : window.innerHeight;
+    if (!w || !h || (angle === nextAngle && viewWidth === w && viewHeight === h)) return;
+    angle = nextAngle;
+    viewWidth = w;
+    viewHeight = h;
+    strokes.clear();
+    mouseStroke = null;
+
+    var root = document.documentElement;
+    root.style.setProperty('--view-width', w + 'px');
+    root.style.setProperty('--view-height', h + 'px');
+    root.style.setProperty('--view-rotation', -angle + 'deg');
+    root.classList.toggle('compact-palette', w <= 880 || h <= 500);
+    root.classList.toggle('two-row-palette', w <= 560);
+    root.classList.toggle('small-speed-menu', w <= 365);
+
+    // iPad では回転角と画面サイズが別々に届く。途中の寸法で原画を縮小しないよう、
+    // 見た目は object-fit に任せ、実際に次の線を描くか保存するときだけ用紙を合わせる。
+    if (!isIPad || !canvas.width) fitPaper();
   }
 
   window.addEventListener('resize', resize);
-  window.addEventListener('orientationchange', function () {
-    setTimeout(resize, 300);
-  });
+  window.addEventListener('orientationchange', resize);
+  if (screen.orientation && screen.orientation.addEventListener) {
+    screen.orientation.addEventListener('change', resize);
+  }
   resize();
+  // ホームインジケータが別の辺に移っても、短辺からパレットまでの余白は固定する。
+  if (isIPad) tray.style.bottom = getComputedStyle(tray).bottom;
 
   /* ---------- 描画（何本の指でも同時に描ける） ---------- */
-  // 指ごとに、書き始めに選ばれていたペンと速さを保持する。
-  var strokes = new Map();
+  function paperPoint(event) {
+    var x = event.clientX;
+    var y = event.clientY;
+    switch (angle) {
+      case 90: return { x: viewWidth - y, y: x };
+      case 180: return { x: viewWidth - x, y: viewHeight - y };
+      case 270: return { x: y, y: viewHeight - x };
+      default: return { x: x, y: y };
+    }
+  }
 
   function rainbowColor(hue) {
     return 'hsl(' + hue + ', 80%, 54%)';
   }
 
-  function startStroke(x, y) {
-    var s = { x: x, y: y, color: current.color, size: current.size };
+  function startStroke(event) {
+    fitPaper();
+    var point = paperPoint(event);
+    var s = { x: point.x, y: point.y, color: current.color, size: current.size };
     if (s.color === RAINBOW) {
       s.hue = 0;
       s.rate = rainbowSpeed * HUE_PER_PIXEL;
     }
-    drawDot(x, y, s);
+    drawDot(point.x, point.y, s);
     return s;
   }
 
@@ -465,7 +530,10 @@
     ctx.fill();
   }
 
-  function drawSegment(s, x, y) {
+  function drawSegment(s, event) {
+    var point = paperPoint(event);
+    var x = point.x;
+    var y = point.y;
     if (s.color === RAINBOW) {
       var distance = Math.hypot(x - s.x, y - s.y);
       if (distance === 0) return;
@@ -496,7 +564,7 @@
     e.preventDefault();
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i];
-      strokes.set(t.identifier, startStroke(t.clientX, t.clientY));
+      strokes.set(t.identifier, startStroke(t));
     }
   }, { passive: false });
 
@@ -505,7 +573,7 @@
     for (var i = 0; i < e.changedTouches.length; i++) {
       var t = e.changedTouches[i];
       var s = strokes.get(t.identifier);
-      if (s) drawSegment(s, t.clientX, t.clientY);
+      if (s) drawSegment(s, t);
     }
   }, { passive: false });
 
@@ -519,12 +587,11 @@
   canvas.addEventListener('touchcancel', endTouches, { passive: false });
 
   // PCでの動作確認用（マウス）
-  var mouseStroke = null;
   canvas.addEventListener('mousedown', function (e) {
-    mouseStroke = startStroke(e.clientX, e.clientY);
+    mouseStroke = startStroke(e);
   });
   window.addEventListener('mousemove', function (e) {
-    if (mouseStroke) drawSegment(mouseStroke, e.clientX, e.clientY);
+    if (mouseStroke) drawSegment(mouseStroke, e);
   });
   window.addEventListener('mouseup', function () { mouseStroke = null; });
 
@@ -761,8 +828,9 @@
 
   function clearCanvas() {
     strokes.clear();
+    mouseStroke = null;
     ctx.fillStyle = PAPER;
-    ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+    ctx.fillRect(0, 0, canvas.width / dpr, canvas.height / dpr);
     wipe.classList.add('show');
     setTimeout(function () { wipe.classList.remove('show'); }, 200);
   }
@@ -787,6 +855,7 @@
     saveBtn.disabled = true;
     try {
       // iPadの共有にはユーザー操作が必要。指を離したイベント内でPNGを渡す。
+      fitPaper();
       var image = canvas.toDataURL('image/png');
       if (image === 'data:,') throw new Error('Canvas export failed');
       var name = 'おえかき-' + new Date().toISOString().replace(/[:.]/g, '-') + '.png';

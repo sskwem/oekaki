@@ -4,12 +4,13 @@
  *
  * 実行方法:  node tests/oekaki.test.js   （事前に npm install が必要）
  *
- * - iPad Pro 11" 相当 (1194x834, dpr=2, hasTouch) の Chromium で index.html を開く
+ * - iPad Pro 11" 相当 (834x1194, dpr=2, hasTouch) の Chromium で index.html を開く
  * - マルチタッチは CDP の Input.dispatchTouchEvent で再現
  * - 描画結果は page.evaluate 内の ctx.getImageData で特定座標のピクセル色を読んで検証
  */
 
 const http = require('http');
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
@@ -110,7 +111,7 @@ function makeTouch(cdp, endMode) {
     fs.existsSync(preinstalled) ? { executablePath: preinstalled } : {}
   );
   const context = await browser.newContext({
-    viewport: { width: 1194, height: 834 },
+    viewport: { width: 834, height: 1194 },
     deviceScaleFactor: 2,
     isMobile: true,
     hasTouch: true,
@@ -156,12 +157,11 @@ function makeTouch(cdp, endMode) {
     (els, rgb) => els.findIndex(e => e.style.background.replace(/\s/g, '') === rgb),
     rgb
   );
-  async function swatchCenter(index) {
-    return page.evaluate(i => {
-      const r = document.querySelectorAll('.swatch')[i].getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    }, index);
+  async function centerOf(control) {
+    const box = await control.boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   }
+  const swatchCenter = index => centerOf(page.locator('.swatch').nth(index));
   async function tapSwatch(index) {
     const c = await swatchCenter(index);
     await touch.start(90, c.x, c.y);
@@ -172,7 +172,7 @@ function makeTouch(cdp, endMode) {
 
   /* ---------- [1] 初期化 ---------- */
   try {
-    const spots = [[10, 10], [1184, 10], [10, 824], [597, 417], [1100, 700]];
+    const spots = [[10, 10], [824, 10], [10, 1184], [417, 597], [700, 1100]];
     const cols = [];
     for (const [x, y] of spots) cols.push(await px(x, y));
     const allPaper = cols.every(c => near(c, PAPER, 3));
@@ -194,7 +194,7 @@ function makeTouch(cdp, endMode) {
     const fingers = [
       { id: 1, x: 150, y: 150, dx: 18, dy: 18 },
       { id: 2, x: 700, y: 200, dx: -20, dy: 15 },
-      { id: 3, x: 950, y: 550, dx: -15, dy: -15 },
+      { id: 3, x: 750, y: 550, dx: -15, dy: -15 },
     ];
     await touch.startMany(fingers.map(f => [f.id, f.x, f.y]));
     const samples = { 1: [], 2: [], 3: [] };
@@ -221,7 +221,7 @@ function makeTouch(cdp, endMode) {
     }));
     const cA = await px(545, 400);
     const cB = await px(655, 400);
-    const pinchOk = near(cA, RED) && near(cB, RED) && vp.scale === 1 && vp.w === 1194 && vp.sx === 0 && vp.sy === 0;
+    const pinchOk = near(cA, RED) && near(cB, RED) && vp.scale === 1 && vp.w === 834 && vp.sx === 0 && vp.sy === 0;
     await page.screenshot({ path: path.join(ART, '03-multitouch.png') });
     report(3, 'マルチタッチ: 3本指の独立した線 + ピンチでもズームせず描画', linesOk && pinchOk,
       `3本線=${linesOk ? 'OK' : bad.join(' ')} pinch線=${fmt(cA)},${fmt(cB)} scale=${vp.scale} innerWidth=${vp.w} scroll=(${vp.sx},${vp.sy})`);
@@ -305,8 +305,8 @@ function makeTouch(cdp, endMode) {
     await wait(250);
     let allPaper = true;
     const bad = [];
-    for (const x of [100, 400, 700, 1000]) {
-      for (const y of [100, 300, 500, 700]) {
+    for (const x of [100, 300, 500, 700]) {
+      for (const y of [100, 400, 700, 1000]) {
         const c = await px(x, y);
         if (!near(c, PAPER, 3)) { allPaper = false; bad.push(`(${x},${y})=${fmt(c)}`); }
       }
@@ -315,22 +315,77 @@ function makeTouch(cdp, endMode) {
       `550ms後(430,500)=${fmt(after550)}(青のまま) 長押し後=${allPaper ? '全点が紙色' : bad.join(' ')}`);
   } catch (e) { report(7, '全消し（長押し）', false, String(e)); }
 
-  /* ---------- [8] リサイズ耐性 ---------- */
+  /* ---------- [8] iPadの向きを変えても、絵とパレットは端末上の同じ場所に残る ---------- */
+  async function rotateIPad(angle, size) {
+    const landscape = angle === 90 || angle === 270;
+    const { width, height } = size || (landscape ? { width: 1194, height: 834 } : { width: 834, height: 1194 });
+    const type = { 0: 'portraitPrimary', 90: 'landscapePrimary', 180: 'portraitSecondary', 270: 'landscapeSecondary' }[angle];
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width, height, screenWidth: width, screenHeight: height, deviceScaleFactor: 2, mobile: true,
+      screenOrientation: { type, angle },
+    });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  }
+
+  // 縦持ちで (x, y) にある点の、回転後のビューポート座標。
+  function screenPoint(x, y, angle) {
+    if (angle === 90) return { x: y, y: 834 - x };
+    if (angle === 180) return { x: 834 - x, y: 1194 - y };
+    if (angle === 270) return { x: 1194 - y, y: x };
+    return { x, y };
+  }
+
+  async function checkControlPosition(control, portrait, angle) {
+    const expected = screenPoint(portrait.x, portrait.y, angle);
+    const actual = await centerOf(control);
+    assert.ok(Math.hypot(expected.x - actual.x, expected.y - actual.y) < 1,
+      `${angle}°の ${control} が (${actual.x},${actual.y})、期待位置は (${expected.x},${expected.y})`);
+  }
+
   try {
     const greenIdx = await swatchIndexByColor('rgb(76,175,80)');
     await tapSwatch(greenIdx);
-    await drawLine(1, 200, 200, 400, 400, 10);
-    const mid = await px(300, 300);
-    await page.setViewportSize({ width: 834, height: 1194 }); // 縦横回転相当
-    await wait(450); // resize + orientationchange(300ms遅延)の両方を待つ
-    // resize()は旧内容を新サイズに拡縮コピーするので、座標もスケールされる
-    const sx = (300 * 834) / 1194;
-    const sy = (300 * 1194) / 834;
-    const c = await px(sx, sy);
-    await page.screenshot({ path: path.join(ART, '08-after-resize.png') });
-    report(8, 'リサイズ耐性: 834x1194へ変更後も描画内容が保持される', near(mid, GREEN) && near(c, GREEN, 20),
-      `回転前(300,300)=${fmt(mid)} 回転後スケール座標(${sx.toFixed(1)},${sy.toFixed(1)})=${fmt(c)} ※内容は新サイズに拡縮されて保持`);
-  } catch (e) { report(8, 'リサイズ耐性', false, String(e)); }
+    await drawLine(1, 200, 200, 400, 400);
+    assert.ok(near(await px(300, 300), GREEN), '回転前の線');
+    const portrait = await swatchCenter(0);
+    assert.ok(portrait.y > 1194 * 0.8, '縦持ちではパレットが下側');
+    const red = page.locator('.swatch').first();
+    const canvas = page.locator('#canvas');
+    for (const [i, angle] of [90, 270, 180, 0].entries()) {
+      const before = await canvas.evaluate(c => c.toDataURL());
+      await rotateIPad(angle);
+      await checkControlPosition(red, portrait, angle);
+      const { width, height } = await canvas.boundingBox();
+      assert.equal(width, angle % 180 ? 1194 : 834, `${angle}°の画用紙の表示幅`);
+      assert.equal(height, angle % 180 ? 834 : 1194, `${angle}°の画用紙の表示高さ`);
+      assert.ok(await canvas.evaluate((c, png) => c.toDataURL() === png, before), `${angle}°で絵の画素または原寸が変化`);
+      const x = 155 + 73 * i, y = 870;
+      const start = screenPoint(x, y, angle), end = screenPoint(x + 42, y, angle);
+      await drawLine(1, start.x, start.y, end.x, end.y, 3);
+      assert.ok(near(await px(x + 21, y), GREEN), `${angle}°のタッチの線`);
+      const mouse = screenPoint(x, y + 50, angle);
+      await page.mouse.click(mouse.x, mouse.y);
+      assert.ok(near(await px(x, y + 50), GREEN), `${angle}°のマウスの点`);
+      if (angle === 90) await page.screenshot({ path: path.join(ART, '08-after-resize.png') });
+    }
+    // ツールバー等で利用できる高さが変わった横持ちでも、描き足した後に元の線が歪まない。
+    await rotateIPad(90, { width: 1194, height: 730 });
+    await page.touchscreen.tap(180, 600);
+    const scale = 730 / 834;
+    const margin = 1194 * (1 - scale) / 2;
+    assert.ok(near(await px(300 * scale, margin + 300 * scale), GREEN), '狭い画面で元の線が同じ縦横比を保つ');
+    assert.ok(near(await px(730 - 600, 180), GREEN), '狭い画面で指の位置に描ける');
+    // デスクトップ用サイトを表示するiPadOSでも、横持ちで起動した時点で同じ端に置く。
+    await rotateIPad(270);
+    await cdp.send('Emulation.setUserAgentOverride', {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+      platform: 'MacIntel',
+    });
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await page.reload({ waitUntil: 'load' });
+    await checkControlPosition(red, portrait, 270);
+    report(8, 'iPad回転: パレットの物理位置・絵の全画素・指とマウスの描画位置を保持', true, '両横持ち、上下逆、縦持ちに戻す、横持ちで起動');
+  } catch (e) { report(8, 'iPad回転', false, String(e)); } finally { await rotateIPad(0); }
 
   /* ---------- [9] ジェスチャ抑止の静的確認 ---------- */
   try {
@@ -657,10 +712,18 @@ function makeTouch(cdp, endMode) {
     const dismissOk = await speedMenu.isHidden() && near(await px(100, 60), before, 0);
     await page.touchscreen.tap(100, 60);
     const drawOk = near(await px(100, 60), [232, 44, 44]);
+    await openSpeedMenu();
+    const normalRate = speedMenu.locator('[data-rate="1"]');
+    const slow = speedMenu.locator('[data-rate="0.125"]');
+    const slowCenter = await centerOf(slow);
+    await rotateIPad(90);
+    await checkControlPosition(slow, slowCenter, 90);
+    await normalRate.tap();
+    const rotatedMenuOk = await speedMenu.isHidden();
     report(15, '虹色メニュー: 短いタップでペン選択、長押しで開き、外タップで描画せず閉じる',
-      tapOk && cancelOk && defaultOk && dismissOk && drawOk,
-      `タップ=${tapOk} 取り消し=${cancelOk} 初期1倍=${defaultOk} 外タップ=${dismissOk} 描画再開=${drawOk}`);
-  } catch (e) { report(15, '虹色メニューの開閉', false, String(e)); } finally { await releaseAll(); }
+      tapOk && cancelOk && defaultOk && dismissOk && drawOk && rotatedMenuOk,
+      `タップ=${tapOk} 取り消し=${cancelOk} 初期1倍=${defaultOk} 外タップ=${dismissOk} 描画再開=${drawOk} 回転後の選択=${rotatedMenuOk}`);
+  } catch (e) { report(15, '虹色メニューの開閉', false, String(e)); } finally { await rotateIPad(0); await releaseAll(); }
 
   /* ---------- [16] 以前の0.1倍を基準に、7段階の実際の線色を測定 ---------- */
   try {
@@ -798,7 +861,12 @@ function makeTouch(cdp, endMode) {
       });
       const download = preview.locator('a[download]');
       const downloadable = await download.isVisible() && !!await download.getAttribute('href');
-      await preview.getByRole('button').tap();
+      const close = preview.getByRole('button');
+      const portraitClose = await centerOf(close);
+      await rotateIPad(270);
+      await checkControlPosition(close, portraitClose, 270);
+      await close.tap();
+      await rotateIPad(0);
       if (!imageOk || !downloadable || !await preview.isHidden() || await markerCleared() ||
           await shares() - before !== (mode === 'failure' ? 1 : 0)) bad.push(mode);
     }
